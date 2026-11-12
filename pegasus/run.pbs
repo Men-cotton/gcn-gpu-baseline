@@ -1,0 +1,22 @@
+#!/bin/bash
+#PBS -q gpu
+#PBS -b 1
+#PBS -l elapstim_req=00:15:00
+set -euo pipefail
+cd "${GCN_ROOT:?Missing source directory}"
+: "${GCN_PYTHON:?Missing Python executable}"
+: "${GCN_BUNDLE:?Missing bundle}"
+: "${GCN_OUTPUT:?Missing output}"
+if [[ "${GCN_CUDA_MODULE:-cuda}" != none ]]; then
+    if ! command -v module >/dev/null 2>&1 && [[ -r /etc/profile.d/modules.sh ]]; then
+        source /etc/profile.d/modules.sh
+    fi
+    module load "${GCN_CUDA_MODULE:-cuda}"
+fi
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="${GCN_ROOT}"
+exec "${GCN_PYTHON}" -m gcn_baseline.run \
+    --bundle "${GCN_BUNDLE}" --output "${GCN_OUTPUT}" \
+    --expected-manifest "${GCN_EXPECTED_MANIFEST:?Missing bundle digest}" \
+    --device cuda --require-device H100 \
+    --warmup "${GCN_WARMUP}" --repeats "${GCN_REPEATS}" --profile-repeats "${GCN_PROFILE_REPEATS}"

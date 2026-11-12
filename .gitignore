@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+runs/
+data/
+*.o[0-9]*
+*.e[0-9]*
