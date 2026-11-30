@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-import prepare_cora
+import prepare_graph
 from gcn_baseline.contract import audit, errors, load_bundle, reference
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -110,18 +110,18 @@ class PreparationTests(unittest.TestCase):
     def test_bad_download_leaves_no_partial_bundle(self):
         with tempfile.TemporaryDirectory() as directory:
             bundle = Path(directory) / "data" / "cora"
-            with patch.object(prepare_cora, "BUNDLE", bundle), patch.object(
-                    prepare_cora, "urlopen", return_value=io.BytesIO(b"truncated")):
+            with patch.object(prepare_graph, "DATA", bundle.parent), patch.object(
+                    prepare_graph, "urlopen", return_value=io.BytesIO(b"truncated")):
                 with self.assertRaisesRegex(ValueError, "downloaded cora.content"):
-                    prepare_cora.prepare()
+                    prepare_graph.prepare("cora")
             self.assertEqual(list(bundle.parent.iterdir()), [])
 
 
 class SubmissionTests(unittest.TestCase):
     def use_bundle(self, bundle):
         fixture(bundle)
-        self.enterContext(patch.object(submit, "BUNDLE", bundle))
-        self.enterContext(patch.object(submit, "FROZEN_MANIFEST", bundle / "manifest.json"))
+        self.enterContext(patch.object(submit, "DATA", bundle.parent))
+        self.enterContext(patch.object(submit, "FIXTURES", bundle.parent))
 
     def arguments(self, tmp):
         return ["--output", str(tmp / "run with spaces"),
@@ -130,7 +130,8 @@ class SubmissionTests(unittest.TestCase):
     def test_dry_run_is_read_only(self):
         with tempfile.TemporaryDirectory() as directory:
             tmp = Path(directory)
-            bundle = tmp / "bundle with spaces"
+            bundle = tmp / "some space" / "cora"
+            bundle.parent.mkdir()
             self.use_bundle(bundle)
             with patch.object(submit.subprocess, "run", side_effect=AssertionError("must not submit")), contextlib.redirect_stdout(io.StringIO()) as out:
                 self.assertEqual(submit.main(self.arguments(tmp) + ["--dry-run"]), 0)
@@ -140,7 +141,7 @@ class SubmissionTests(unittest.TestCase):
     def test_qsub_argv_snapshot_and_partial_rejection(self):
         with tempfile.TemporaryDirectory() as directory:
             tmp = Path(directory)
-            bundle = tmp / "bundle"
+            bundle = tmp / "cora"
             self.use_bundle(bundle)
             calls = []
             def fake(command, **kwargs):

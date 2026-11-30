@@ -241,6 +241,7 @@ def run(args):
 
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--graph", choices=("cora", "arxiv"), default="cora")
     p.add_argument("--bundle", required=True)
     p.add_argument("--output", required=True, help="new directory")
     p.add_argument("--expected-manifest", help="submission-time manifest SHA256")
@@ -257,6 +258,9 @@ def main():
     args = p.parse_args()
     if not 0 <= args.warmup <= 10000 or not 1 <= args.repeats <= 1000 or not 1 <= args.profile_repeats <= 1000:
         p.error("require 0<=warmup<=10000 and 1<=repeats,profile-repeats<=1000")
+    if args.graph == "arxiv":
+        from .arxiv import run_arxiv
+        return run_arxiv(args)
     return run(args)
 
 

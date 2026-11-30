@@ -16,7 +16,7 @@ fi
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="${GCN_ROOT}"
 exec "${GCN_UV:?Missing uv executable}" run --offline --no-sync --no-python-downloads -m gcn_baseline.run \
-    --bundle "${GCN_BUNDLE}" --output "${GCN_OUTPUT}" \
+    --graph "${GCN_GRAPH:-cora}" --bundle "${GCN_BUNDLE}" --output "${GCN_OUTPUT}" \
     --expected-manifest "${GCN_EXPECTED_MANIFEST:?Missing bundle digest}" \
     --device cuda --require-device H100 \
     --warmup "${GCN_WARMUP}" --repeats "${GCN_REPEATS}" --profile-repeats "${GCN_PROFILE_REPEATS}"

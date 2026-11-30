@@ -1,4 +1,7 @@
-# Matched Cora GCN on H100
+# Matched Cora GCN and ogbn-arxiv GraphSAGE on H100
+
+Choose `cora` for the resident two-layer GCN or `arxiv` for full-graph
+mean GraphSAGE. Both use frozen CS-3 comparison inputs and weights.
 
 This repository runs the **same frozen inference problem** as the compact
 C8/R64/T16 grouped-CSR CSL baseline: bias-free FP32, sparse 1433→16 projection,
@@ -12,7 +15,7 @@ including self loops, row-normalized features and symmetric
 checkpoint has 402/500 (80.4%) custom-validation accuracy. That is a historical
 CSL result, not a GPU result or a standard Planetoid test score.
 
-## Inputs and numerical gate
+## Cora inputs and numerical gate
 
 The preparation script downloads `cora.content` and `cora.cites` from the
 [public Cora mirror](https://github.com/tkipf/pygcn/tree/1600b5b748b3976413d1e307540ccc62605b4d6d/data/cora)
@@ -40,13 +43,44 @@ can sum in a different order from CSL; numerical tolerance is checked explicitly
 TF32 and autocast are disabled, and no `torch.compile` or CUDA graph is used.
 This is an eager sparse baseline, not a claim of optimal H100 performance.
 
+## ogbn-arxiv GraphSAGE
+
+Preparation downloads the [official OGB archive](https://snap.stanford.edu/ogb/data/nodeproppred/arxiv.zip)
+and checks its SHA-256. It preserves the original node IDs, FP32 features and
+official time split, constructs the sorted unweighted undirected CSR used in
+the CS-3 experiment, and installs the frozen epoch-24 weights under
+`data/arxiv/`. The manifest pins every prepared array and the checkpoint.
+The full graph has 169,343 nodes, 2,315,598 directed CSR entries and layer
+dimensions 128 → 16 → 40.
+
+Each job runs two eager FP32 implementations with TF32 disabled. The PyG
+variant uses two mean `SAGEConv` layers and ReLU after the first. The
+projection-first variant applies the first neighbor weight matrix before sparse
+aggregation, reducing that aggregation from 128 channels to 16. Both variants
+use the same root weights, neighbor weights and biases. The job alternates
+their order across measured repetitions.
+
+The runner builds a separate SciPy/NumPy FP64 reference from the verified
+inputs. Each repetition checks the full hidden tensor and logits, all 169,343
+predictions, and correct counts on each official split. The frozen model
+scores 19,585/29,799 on validation and 31,544/48,603 on test. An invalid run
+exits with a failure record. Successful jobs save the last hidden tensor and
+logits for each variant in `pyg-outputs.npz` and `projection_first-outputs.npz`.
+
+In `result.json`, each variant records resident host completion through a
+synchronized final event and the CUDA event interval for both layers. A separate
+profiling pass times layer 1 including ReLU and layer 2. FP64 checks and output
+copies follow the timing window. The H100 processes the whole resident graph;
+the CS-3 whole-arxiv experiment passed intermediate results between windows via
+the host. Its sum of per-window PE cycles has a different timing boundary.
+
 ## Prepare the environment
 
 From the repository root, create its own `.venv` on the shared filesystem.
 
 ```bash
 uv sync --locked
-uv run --locked prepare_cora.py
+uv run --locked prepare_graph.py cora
 ```
 
 The lockfile selects Python 3.11, NumPy 1.25.0 and PyTorch 2.4.0. On Pegasus
@@ -63,7 +97,7 @@ OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
 
 ## Submit manually on Pegasus
 
-Run the setup above on the login node. The submitter uses `data/cora/` in this checkout. The compute nodes need access to the same
+Run the setup on the login node. The submitter uses `data/<graph>/` in this checkout. Omitting `--graph` selects Cora. The compute nodes need access to the same
 checkout, `.venv` and its base interpreter, uv executable, bundle and output
 directory. The job runs the source snapshot with the prepared environment in
 offline mode. Preview the jobs with `--dry-run`, then submit them.
@@ -75,6 +109,17 @@ offline mode. Preview the jobs with `--dry-run`, then submit them.
 ./submit_pegasus.sh --account AC2 \
   --output runs/cora-h100-001
 ```
+
+For ogbn-arxiv, run these commands in the checkout on the login node:
+
+```bash
+uv run --locked prepare_graph.py arxiv
+./submit_pegasus.sh --graph arxiv --account AC2 --output runs/arxiv-h100-001 --dry-run
+./submit_pegasus.sh --graph arxiv --account AC2 --output runs/arxiv-h100-001
+```
+
+To check both GraphSAGE variants locally, use
+`OPENBLAS_NUM_THREADS=1 uv run --locked -m gcn_baseline.run --graph arxiv --bundle data/arxiv --output runs/arxiv-cpu --device cpu --warmup 1 --repeats 2`.
 
 Replace `AC2` with your allocation. The second invocation submits three independent
 jobs, each with 10 warmups, 30 same-input repetitions and five separate stage-profile
@@ -95,7 +140,7 @@ This minimal submission pattern was read from `gnn-modelzoo` revision
 `run_fixed_shape_gpu.sh`, and `src/cerebras/modelzoo/tools/job_plan.py`.
 Its orchestration framework is not a dependency.
 
-## Measurement boundaries and output
+## Cora measurement boundaries and output
 
 Each completed job saves `result.json` and `outputs.npz`. Failed runs save a
 failure record and exit nonzero. Numerical failure prevents admission of timing

@@ -1,0 +1,32 @@
+{
+  "schema": "matched-arxiv-graphsage-v1",
+  "dataset": "ogbn-arxiv",
+  "shape": [
+    169343,
+    128,
+    16,
+    40
+  ],
+  "input_edges": 1166243,
+  "undirected_arcs": 2315598,
+  "training": {
+    "seed": 1107,
+    "epoch": 24
+  },
+  "correct": {
+    "train": 59108,
+    "valid": 19585,
+    "test": 31544
+  },
+  "archive_sha256": "49f85c801589ecdcc52cfaca99693aaea7b8af16a9ac3f41dd85a5f3193fe276",
+  "files": {
+    "x.npy": "c0b9038809f426680cbddf03e62c1bb3bb4018b1d70454ac167eb9b72e2b856d",
+    "labels.npy": "c8dd0692e9d38bb138be13691546d3953422d93c763ff7a46c3ee7895e40fbb6",
+    "ptr.npy": "15b6a4516229b383ffca391cb19c57d0a68a52bd2b054f591c0ef06fd12f6376",
+    "index.npy": "957986a8463b43a0abd8f51e0686ebe510bcdac7cde36eaadfab8b31544e393c",
+    "weights.npz": "4149ff8cb1eb7482547b85ebb1a74e7ba733fd053271db947de5f2be9bfd460b",
+    "train.npy": "9b7818b07840d6dd97e865bd9df0d28d2c3fded3ce1f21ed40eee94376af9676",
+    "valid.npy": "948b40fcf39a827fd7755d771ee3ada48f2ada72c777dbc59c714f2d0532c616",
+    "test.npy": "66fdfeaee81fbe06dca6334a86e110997aaae724bf99da0a9a07021a667df352"
+  }
+}

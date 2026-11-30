@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 from pathlib import Path
 import re
@@ -10,9 +9,11 @@ import shlex
 import shutil
 import subprocess
 
+from gcn_baseline.bundles import file_hash, verify_bundle
+
 ROOT = Path(__file__).resolve().parents[1]
-BUNDLE = ROOT / "data" / "cora"
-FROZEN_MANIFEST = ROOT / "fixtures" / "cora" / "manifest.json"
+DATA = ROOT / "data"
+FIXTURES = ROOT / "fixtures"
 
 
 def env_value(value):
@@ -24,7 +25,7 @@ def env_value(value):
 
 def command(args, source, output, index, manifest_hash, uv):
     variables = dict(GCN_ROOT=source, GCN_UV=uv, GCN_VENV=ROOT / ".venv",
-        GCN_BUNDLE=BUNDLE, GCN_OUTPUT=output / f"run-{index:02d}",
+        GCN_GRAPH=args.graph, GCN_BUNDLE=DATA / args.graph, GCN_OUTPUT=output / f"run-{index:02d}",
         GCN_EXPECTED_MANIFEST=manifest_hash, GCN_CUDA_MODULE=args.cuda_module,
         GCN_WARMUP=args.warmup, GCN_REPEATS=args.repeats, GCN_PROFILE_REPEATS=args.profile_repeats)
     return ["qsub", "-A", args.account, "-q", args.queue, "-b", "1", "-l",
@@ -35,6 +36,7 @@ def command(args, source, output, index, manifest_hash, uv):
 
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--graph", choices=("cora", "arxiv"), default="cora")
     p.add_argument("--output", required=True, help="fresh shared filesystem result directory")
     p.add_argument("--account", required=True, help="Pegasus qsub -A allocation, e.g. AC2")
     p.add_argument("--queue", default="gpu")
@@ -59,21 +61,13 @@ def main(argv=None):
         for value in (args.account, args.queue):
             if not re.fullmatch(r"[A-Za-z0-9_.-]+", value):
                 raise ValueError("invalid account or queue")
-        manifest_path = BUNDLE / "manifest.json"
-        if not manifest_path.is_file():
-            raise ValueError("Cora inputs missing. Run 'uv run --locked prepare_cora.py' in the checkout first.")
-        manifest_bytes = manifest_path.read_bytes()
-        if manifest_bytes != FROZEN_MANIFEST.read_bytes():
-            raise ValueError("prepared manifest differs from the frozen Cora manifest")
-        manifest = json.loads(manifest_bytes)
-        if manifest.get("schema") != "matched-gcn-bundle-v1":
-            raise ValueError("unsupported bundle schema")
-        if (BUNDLE / "tensors.npz").stat().st_size > 128 << 20:
+        bundle = DATA / args.graph
+        if not (bundle / "manifest.json").is_file():
+            raise ValueError(f"missing inputs: run 'uv run --locked prepare_graph.py {args.graph}' first")
+        manifest_hash = file_hash(FIXTURES / args.graph / "manifest.json")
+        if args.graph == "cora" and (bundle / "tensors.npz").stat().st_size > 128 << 20:
             raise ValueError("tensor bundle exceeds bound")
-        tensor_hash = hashlib.sha256((BUNDLE / "tensors.npz").read_bytes()).hexdigest()
-        if tensor_hash != manifest["files"]["tensors.npz"]:
-            raise ValueError("tensor archive digest mismatch")
-        manifest_hash = hashlib.sha256(manifest_bytes).hexdigest()
+        manifest = verify_bundle(bundle, manifest_hash)
         uv = shutil.which("uv")
         if uv is None:
             raise ValueError("uv executable not found on PATH")
@@ -98,9 +92,11 @@ def main(argv=None):
             target = source / file.relative_to(ROOT)
             shutil.copyfile(file, target)
             target.chmod(0o444)
-            source_hashes[str(file.relative_to(ROOT))] = hashlib.sha256(target.read_bytes()).hexdigest()
+            source_hashes[str(file.relative_to(ROOT))] = file_hash(target)
         record = dict(schema="matched-gcn-submission-v1", bundle_manifest_sha256=manifest_hash,
-                      bundle_tensors_sha256=tensor_hash, source_files=source_hashes, jobs=[])
+                      graph=args.graph, bundle_files=manifest["files"], source_files=source_hashes, jobs=[])
+        if args.graph == "cora":
+            record["bundle_tensors_sha256"] = manifest["files"]["tensors.npz"]
         receipt = output / "submission.json"
         def save():
             receipt.write_text(json.dumps(record, indent=2) + "\n")
