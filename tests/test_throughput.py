@@ -24,19 +24,36 @@ class ThroughputTests(unittest.TestCase):
             shadow.mkdir()
             ompi.mkdir()
             for path, script in (
-                (shadow / "module", 'test "$*" = "load openmpi/5.0.10/toolchain"'),
                 (shadow / "mpirun", 'exit 99'),
                 (ompi / "ompi_info", 'exit 0'),
                 (ompi / "mpirun", 'if [[ $1 == --version ]]; then echo "$BANNER"; else printf "%s\\n" "$@"; fi'),
             ):
                 path.write_text("#!/bin/bash\n" + script + "\n")
                 path.chmod(0o755)
+            modules = root / "modules.sh"
+            modules.write_text("""module() {
+    echo "$*" >> "$MODULE_LOG"
+    case "$*" in
+        "unload cuda/11.8") LOADEDMODULES=intelpython/2022.3.1 ;;
+        "load openmpi/5.0.10/gcc11.4.0-cuda12.6.3") [[ $LOADEDMODULES != *cuda/11.8* ]] ;;
+        *) return 1 ;;
+    esac
+}
+""")
             env = dict(os.environ, PATH=f"{shadow}:{ompi}:{os.environ['PATH']}", GCN_NODES="2",
-                       GCN_MPI_PROBE="1", GCN_CUDA_MODULE="none", NQSV_MPI_VER="5.0.10/toolchain",
+                       GCN_MPI_PROBE="1", NQSV_MPI_VER="5.0.10/gcc11.4.0-cuda12.6.3",
+                       BASH_ENV=str(modules), MODULE_LOG=str(root / "module.log"),
                        NQSV_MPIOPTS="--leave-session-attached -hostfile /nodes",
                        BANNER="mpirun (Open MPI) 5.0.10")
             script = ["bash", str(submit.ROOT / "pegasus/run.pbs")]
-            ok = subprocess.run(script, env=env, check=True, capture_output=True, text=True)
+            env.pop("GCN_CUDA_MODULE", None)
+            for inherited in ("", "intelpython/2022.3.1:cuda/11.8", "cuda/12.6.3"):
+                Path(env["MODULE_LOG"]).write_text("")
+                env["LOADEDMODULES"] = inherited
+                ok = subprocess.run(script, env=env, check=True, capture_output=True, text=True)
+                expected = ["unload cuda/11.8"] if "cuda/11.8" in inherited else []
+                self.assertEqual(Path(env["MODULE_LOG"]).read_text().splitlines(),
+                                 expected + ["load openmpi/" + env["NQSV_MPI_VER"]])
             self.assertIn(str(ompi / "mpirun"), ok.stderr)
             self.assertEqual(ok.stdout.splitlines()[:7],
                              ["--leave-session-attached", "-hostfile", "/nodes", "-np", "2", "-npernode", "1"])
@@ -78,6 +95,7 @@ class ThroughputTests(unittest.TestCase):
                 self.assertEqual(cmd[cmd.index("-b") + 1], str(job["nodes"]))
                 self.assertEqual(cmd[cmd.index("-T") + 1], "openmpi")
                 variables = cmd[cmd.index("-v") + 1].split(",")
+                self.assertFalse(any(v.startswith("GCN_CUDA_MODULE=") for v in variables))
                 self.assertIn("GCN_P95_US=200.0", variables)
                 self.assertIn("GCN_REQUESTS=10", variables)
             with contextlib.redirect_stdout(io.StringIO()) as out:

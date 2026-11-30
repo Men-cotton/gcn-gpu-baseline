@@ -29,8 +29,10 @@ def command(args, source, output, index, nodes, manifest_hash, uv):
     log = name if args.throughput else f"job-{index:02d}"
     variables = dict(GCN_ROOT=source, GCN_UV=uv, GCN_VENV=ROOT / ".venv",
         GCN_GRAPH=args.graph, GCN_BUNDLE=DATA / args.graph, GCN_OUTPUT=output / name,
-        GCN_EXPECTED_MANIFEST=manifest_hash, GCN_CUDA_MODULE=args.cuda_module,
+        GCN_EXPECTED_MANIFEST=manifest_hash,
         GCN_WARMUP=args.warmup)
+    if args.cuda_module is not None or not args.throughput:
+        variables["GCN_CUDA_MODULE"] = args.cuda_module or "cuda"
     cmd = ["qsub", "-A", args.account, "-q", args.queue, "-b", str(nodes)]
     if args.throughput:
         cmd.extend(["-T", "openmpi"])
@@ -55,7 +57,7 @@ def parser():
     p.add_argument("--requests-per-node", type=int, help="measured full graphs per GPU (default 10000)")
     p.add_argument("--mpi-version", help="Pegasus NQSV_MPI_VER for throughput jobs")
     p.add_argument("--walltime", default="00:15:00")
-    p.add_argument("--cuda-module", default="cuda", help="module name; none for preconfigured environments")
+    p.add_argument("--cuda-module", help="CUDA module override (default: MPI dependency for throughput, cuda for latency); none skips explicit CUDA setup")
     p.add_argument("--jobs", type=int, help="independent single-node latency jobs (default 3)")
     p.add_argument("--warmup", type=int, default=10)
     p.add_argument("--repeats", type=int, help="single-node latency samples (default 30)")

@@ -202,7 +202,11 @@ choose a fresh output directory. Throughput jobs default to the same `gpu`
 queue used by the completed AC2 single-node jobs. The Open MPI selection
 (`5.0.10/gcc11.4.0-cuda12.6.3`) follows the
 [Pegasus multi-node example](https://www.hpci-office.jp/for_users/appli_software/appli_genesis/genesis_ccs_tsukuba-3).
-Use `--queue` and `--mpi-version` for your allocation. Gloo uses shared storage
+Use `--queue` and `--mpi-version` for your allocation. The throughput launcher
+lets the Open MPI module load the matching CUDA and UCX dependencies. For a
+CUDA-versioned MPI module it unloads a conflicting inherited CUDA module in
+the batch shell first. An explicit `--cuda-module` overrides this automatic
+selection. Gloo uses shared storage
 for rendezvous and needs an IP interface reachable between the allocated hosts.
 
 To verify MPI launch on Pegasus before measuring inference, submit a two-node
