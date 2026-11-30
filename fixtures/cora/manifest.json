@@ -1,0 +1,179 @@
+{
+  "files": {
+    "tensors.npz": "4b9e1d7520bda1cde2b037bc387338ef8a5cbd48e9280e9a6acf3d50056cc7c3"
+  },
+  "model": {
+    "bias": false,
+    "classes": 7,
+    "dropout_at_inference": false,
+    "edge_occurrences": 13264,
+    "feature_normalization": "row sum",
+    "features": 1433,
+    "formula": "P1=X W0; pre=Ahat P1; H=ReLU(pre); P2=H W1; logits=Ahat P2",
+    "hidden": 16,
+    "layers": 2,
+    "nodes": 2708,
+    "normalization": "D^-1/2 (A+I) D^-1/2",
+    "precision": "float32",
+    "reference_precision": "float64 on exported float32 operands",
+    "self_loops": "one per vertex",
+    "source_order": "original corpus rows",
+    "sparse_format": "stable destination CSR; duplicates and zero entries retained",
+    "x_nonzeros": 49216
+  },
+  "provenance": {
+    "checkpoint_json_sha256": "3d41050782a2e96f4d9f6b3410c155cd59577bc6a61c521057a9c9bd9a5e0995",
+    "epochs": 200,
+    "exporter_sha256": "238962ba00a3c6b62be549a495491815f4c9f5e388b15cfd4fc1314c85e33c56",
+    "feature_normalization": "row sum",
+    "graph": "original undirected pairs plus self loops; induced subsets recompute degrees",
+    "loader_sha256": "a951b566855164866f10ff78cf22da6d2cb95eddde480990aecf4c77d45f4562",
+    "reference": "FP64 original occurrence scatter; independent of packed uploads",
+    "seed": 11,
+    "source_sha256": {
+      "models/gcn/data/cora/cora.cites": "ec1a372391b7f0f60a6aff0084e8abd8f19f0faa7e1f2441a41c492042d5945e",
+      "models/gcn/data/cora/cora.content": "b8ebed0fd45e53995abafd1b70cf6a9fcc8f86abc5826d69b97fe6ca46e9c8ee",
+      "research/experiments/data/E087/captures/checkpoint-original.npz": "836c82b82871c76bb1822ace2014c9552690459a952de1b23d4399d5ecce4542"
+    },
+    "validation_scope": "custom500, not Planetoid test"
+  },
+  "schema": "matched-gcn-bundle-v1",
+  "tensors": {
+    "a_indices": {
+      "dtype": "<i8",
+      "sha256": "87bc1bf6a8645994de89bda33d9ff865deea27e24d1a2667e607ea3ccf28e987",
+      "shape": [
+        13264
+      ]
+    },
+    "a_indptr": {
+      "dtype": "<i8",
+      "sha256": "ab159c18e1a7cb20a30080015a19ce655604111c8100207f4735241afe8d7bc1",
+      "shape": [
+        2709
+      ]
+    },
+    "a_values": {
+      "dtype": "<f4",
+      "sha256": "94e776e760d89fc02c7738d1e0a206b12ada89afa45bda0813ff2ca99fbd0811",
+      "shape": [
+        13264
+      ]
+    },
+    "coeff": {
+      "dtype": "<f4",
+      "sha256": "3e27ea1a53b18da31901ed7c38914ac3473ddab489d93dddc8cd99e80dbdfe29",
+      "shape": [
+        13264
+      ]
+    },
+    "dst": {
+      "dtype": "<i8",
+      "sha256": "0f43bb4aa50df57a32618e4a759f7859fdc449405971a32745e7f5c2659cb74f",
+      "shape": [
+        13264
+      ]
+    },
+    "labels": {
+      "dtype": "<i8",
+      "sha256": "ca3708a0029b1016bebfd41e185a1527f59341b3f04d0293b3d10b4bfc8913f5",
+      "shape": [
+        2708
+      ]
+    },
+    "ref_hidden": {
+      "dtype": "<f8",
+      "sha256": "c8b4ccc140f8431d9a5e54607801126e4b273a3c820deda5dabb3a552414d1f9",
+      "shape": [
+        2708,
+        16
+      ]
+    },
+    "ref_logits": {
+      "dtype": "<f8",
+      "sha256": "35e27b85660881984b26c4469b3f43734c3279829539428f0010484c51346581",
+      "shape": [
+        2708,
+        7
+      ]
+    },
+    "ref_pre": {
+      "dtype": "<f8",
+      "sha256": "8a38a3109970f40b22979c32e0b6b53fb04b66b695fcc50187270d3135a368e0",
+      "shape": [
+        2708,
+        16
+      ]
+    },
+    "ref_projection1": {
+      "dtype": "<f8",
+      "sha256": "6b42aa0989f69b66ede98009738d9d507d69610d8de3fed202a73df09a7c5333",
+      "shape": [
+        2708,
+        16
+      ]
+    },
+    "ref_projection2": {
+      "dtype": "<f8",
+      "sha256": "3a60e3f40b66f1d636004d185b8c7cfe5f4e7db294d887cfe6225d8f0c072f9a",
+      "shape": [
+        2708,
+        7
+      ]
+    },
+    "src": {
+      "dtype": "<i8",
+      "sha256": "f777b162650b61a4fdf85706e44f7b42160b530713a9d7e74fe8e0b6fb4d858e",
+      "shape": [
+        13264
+      ]
+    },
+    "train_indices": {
+      "dtype": "<i8",
+      "sha256": "fdc18aa14a933b2c39d340d0299cc4f5871f018eed626900adc1b7d354d3158e",
+      "shape": [
+        140
+      ]
+    },
+    "validation_indices": {
+      "dtype": "<i8",
+      "sha256": "842114866773408b34d4fe8dfa204a90c5d901ed0e36f370d329b42a74402a6b",
+      "shape": [
+        500
+      ]
+    },
+    "w0": {
+      "dtype": "<f4",
+      "sha256": "62012ba46f6ea954df07bf4da94633512e472858aa07a0ed70d329190c7770eb",
+      "shape": [
+        1433,
+        16
+      ]
+    },
+    "w1": {
+      "dtype": "<f4",
+      "sha256": "7a0a743591b6f25e6548565d6d43fba27c2c11625a13200778e88d00c9392fd3",
+      "shape": [
+        16,
+        7
+      ]
+    },
+    "x": {
+      "dtype": "<f4",
+      "sha256": "ee7f649e3d83dc15be157d8ad3991e362269e353a2125c8a9fc0bf75df86bbc4",
+      "shape": [
+        2708,
+        1433
+      ]
+    }
+  },
+  "validation": {
+    "atol": 2e-05,
+    "full_graph": true,
+    "reference_accuracy": 0.804,
+    "relative_floor": 1e-12,
+    "rtol": 0.0002,
+    "scope": "custom500, not Planetoid test",
+    "validation_nodes": 500
+  }
+}

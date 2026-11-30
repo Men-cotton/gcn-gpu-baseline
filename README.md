@@ -3,8 +3,8 @@
 This repository runs the **same frozen inference problem** as the compact
 C8/R64/T16 grouped-CSR CSL baseline: bias-free FP32, sparse 1433→16 projection,
 normalized graph aggregation, ReLU, dense 16→7 projection and graph aggregation.
-It consumes an exported bundle; it never downloads Cora, retrains weights,
-changes the split, or chooses a new checkpoint.
+The preparation script downloads Cora and reconstructs the input bundle using
+the frozen weights, split and FP64 references included in this repository.
 
 The supplied baseline uses 2,708 nodes, 13,264 directed adjacency entries
 including self loops, row-normalized features and symmetric
@@ -14,11 +14,14 @@ CSL result, not a GPU result or a standard Planetoid test score.
 
 ## Inputs and numerical gate
 
-Export with `models/hierarchical_gnn/grouped_csr/native_cora_appliance/comparison/`
-in `gnn-csl`. Copy the resulting `manifest.json` and `tensors.npz` together to
-a shared Pegasus directory. The bundle contains FP32 original X/weights/edge
-occurrences, destination CSR, split indices, source identities and FP64 outputs
-for both projections, first aggregation, ReLU and logits.
+The preparation script downloads `cora.content` and `cora.cites` from the
+[public Cora mirror](https://github.com/tkipf/pygcn/tree/1600b5b748b3976413d1e307540ccc62605b4d6d/data/cora)
+and checks both SHA-256 digests. It reconstructs the original node order,
+row-normalized features and symmetric adjacency. The checked-in
+`fixtures/cora/frozen.npz` supplies the seed-11 checkpoint weights, the original
+split indices and the five FP64 reference tensors from the CS-3 comparison.
+Preparation verifies the complete tensor archive against the original manifest
+before installing it under `data/cora/`. Subsequent runs verify and reuse it.
 
 `gcn_baseline.contract` checks the archive and every tensor digest, verifies
 CSR against original occurrences, and independently recomputes all FP64 outputs.
@@ -43,6 +46,7 @@ From the repository root, create its own `.venv` on the shared filesystem.
 
 ```bash
 uv sync --locked
+uv run --locked prepare_cora.py
 ```
 
 The lockfile selects Python 3.11, NumPy 1.25.0 and PyTorch 2.4.0. On Pegasus
@@ -54,25 +58,22 @@ To validate the bundle on CPU, run
 ```bash
 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
   uv run --locked -m gcn_baseline.run --device cpu \
-  --bundle /path/to/bundle --output runs/cpu-check --warmup 1 --repeats 2
+  --bundle data/cora --output runs/cpu-check --warmup 1 --repeats 2
 ```
-
-From `gnn-csl`, wrap validation in `tools/run_with_budget.py`; see its observation experiment record
-for the actual local validation. CPU timings never become H100 timings.
 
 ## Submit manually on Pegasus
 
-Run the setup on the login node. The compute nodes need access to the same
+Run the setup above on the login node. The submitter uses `data/cora/` in this checkout. The compute nodes need access to the same
 checkout, `.venv` and its base interpreter, uv executable, bundle and output
 directory. The job runs the source snapshot with the prepared environment in
 offline mode. Preview the jobs with `--dry-run`, then submit them.
 
 ```bash
 ./submit_pegasus.sh --account AC2 \
-  --bundle /shared/cora-bundle --output /shared/results/cora-h100-001 --dry-run
+  --output runs/cora-h100-001 --dry-run
 
 ./submit_pegasus.sh --account AC2 \
-  --bundle /shared/cora-bundle --output /shared/results/cora-h100-001
+  --output runs/cora-h100-001
 ```
 
 Replace `AC2` with your allocation. The second invocation submits three independent

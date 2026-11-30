@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import numpy as np
 
+import prepare_cora
 from gcn_baseline.contract import audit, errors, load_bundle, reference
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -105,18 +106,34 @@ class ContractTests(unittest.TestCase):
                     self.assertTrue(audit(host_arrays(forward(torch, tensors)), a, manifest)["passed"])
 
 
+class PreparationTests(unittest.TestCase):
+    def test_bad_download_leaves_no_partial_bundle(self):
+        with tempfile.TemporaryDirectory() as directory:
+            bundle = Path(directory) / "data" / "cora"
+            with patch.object(prepare_cora, "BUNDLE", bundle), patch.object(
+                    prepare_cora, "urlopen", return_value=io.BytesIO(b"truncated")):
+                with self.assertRaisesRegex(ValueError, "downloaded cora.content"):
+                    prepare_cora.prepare()
+            self.assertEqual(list(bundle.parent.iterdir()), [])
+
+
 class SubmissionTests(unittest.TestCase):
-    def arguments(self, tmp, bundle):
-        return ["--bundle", str(bundle), "--output", str(tmp / "run with spaces"),
+    def use_bundle(self, bundle):
+        fixture(bundle)
+        self.enterContext(patch.object(submit, "BUNDLE", bundle))
+        self.enterContext(patch.object(submit, "FROZEN_MANIFEST", bundle / "manifest.json"))
+
+    def arguments(self, tmp):
+        return ["--output", str(tmp / "run with spaces"),
                 "--account", "AC2", "--jobs", "2"]
 
     def test_dry_run_is_read_only(self):
         with tempfile.TemporaryDirectory() as directory:
             tmp = Path(directory)
             bundle = tmp / "bundle with spaces"
-            fixture(bundle)
+            self.use_bundle(bundle)
             with patch.object(submit.subprocess, "run", side_effect=AssertionError("must not submit")), contextlib.redirect_stdout(io.StringIO()) as out:
-                self.assertEqual(submit.main(self.arguments(tmp, bundle) + ["--dry-run"]), 0)
+                self.assertEqual(submit.main(self.arguments(tmp) + ["--dry-run"]), 0)
             self.assertEqual(out.getvalue().count("qsub "), 2)
             self.assertFalse((tmp / "run with spaces").exists())
 
@@ -124,7 +141,7 @@ class SubmissionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             tmp = Path(directory)
             bundle = tmp / "bundle"
-            fixture(bundle)
+            self.use_bundle(bundle)
             calls = []
             def fake(command, **kwargs):
                 calls.append(command)
@@ -132,7 +149,7 @@ class SubmissionTests(unittest.TestCase):
                 self.assertTrue(Path(command[-1]).is_file())
                 return submit.subprocess.CompletedProcess(command, 7 if len(calls) == 2 else 0, "job123\n", "")
             with patch.object(submit.shutil, "which", return_value="fake-qsub"), patch.object(submit.subprocess, "run", side_effect=fake), contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(submit.main(self.arguments(tmp, bundle)), 7)
+                self.assertEqual(submit.main(self.arguments(tmp)), 7)
             record = json.loads((tmp / "run with spaces/submission.json").read_text())
             self.assertEqual([job["state"] for job in record["jobs"]], ["submitted", "rejected"])
             variables = calls[0][calls[0].index("-v") + 1].split(",")
