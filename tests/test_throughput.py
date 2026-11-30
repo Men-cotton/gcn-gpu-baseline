@@ -1,7 +1,9 @@
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -14,6 +16,36 @@ from test_baseline import fixture
 
 
 class ThroughputTests(unittest.TestCase):
+    def test_batch_launcher_ignores_shadow_mpirun_and_checks_version(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            shadow = root / "conda-bin"
+            ompi = root / "openmpi-bin"
+            shadow.mkdir()
+            ompi.mkdir()
+            for path, script in (
+                (shadow / "module", 'test "$*" = "load openmpi/5.0.10/toolchain"'),
+                (shadow / "mpirun", 'exit 99'),
+                (ompi / "ompi_info", 'exit 0'),
+                (ompi / "mpirun", 'if [[ $1 == --version ]]; then echo "$BANNER"; else printf "%s\\n" "$@"; fi'),
+            ):
+                path.write_text("#!/bin/bash\n" + script + "\n")
+                path.chmod(0o755)
+            env = dict(os.environ, PATH=f"{shadow}:{ompi}:{os.environ['PATH']}", GCN_NODES="2",
+                       GCN_MPI_PROBE="1", GCN_CUDA_MODULE="none", NQSV_MPI_VER="5.0.10/toolchain",
+                       NQSV_MPIOPTS="--leave-session-attached -hostfile /nodes",
+                       BANNER="mpirun (Open MPI) 5.0.10")
+            script = ["bash", str(submit.ROOT / "pegasus/run.pbs")]
+            ok = subprocess.run(script, env=env, check=True, capture_output=True, text=True)
+            self.assertIn(str(ompi / "mpirun"), ok.stderr)
+            self.assertEqual(ok.stdout.splitlines()[:7],
+                             ["--leave-session-attached", "-hostfile", "/nodes", "-np", "2", "-npernode", "1"])
+            self.assertEqual(ok.stdout.splitlines()[-1], "hostname")
+            env["BANNER"] = "mpirun (Open MPI) 4.1.6"
+            bad = subprocess.run(script, env=env, capture_output=True, text=True)
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertEqual(bad.stdout, "")
+
     def test_slow_rank_disqualifies_rate_even_when_pooled_p95_meets_limit(self):
         fast = np.full(100, 1000)
         tail = fast.copy()

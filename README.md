@@ -205,6 +205,20 @@ queue used by the completed AC2 single-node jobs. The Open MPI selection
 Use `--queue` and `--mpi-version` for your allocation. Gloo uses shared storage
 for rendezvous and needs an IP interface reachable between the allocated hosts.
 
+To verify MPI launch on Pegasus before measuring inference, submit a two-node
+hostname probe from the checkout on the login node. It runs the same batch
+launcher and placement options as the benchmark.
+
+```bash
+qsub -A AC2 -q gpu -b 2 -T openmpi -l elapstim_req=00:03:00 \
+  -v NQSV_MPI_VER=5.0.10/gcc11.4.0-cuda12.6.3,GCN_NODES=2,GCN_MPI_PROBE=1 \
+  -o mpi-probe.out -e mpi-probe.err pegasus/run.pbs
+```
+
+After the job ends, `mpi-probe.err` should identify the launcher path and
+Open MPI version, and `mpi-probe.out` should contain two distinct compute
+hostnames. The probe requires neither a prepared Cora bundle nor a GPU kernel.
+
 After collecting the campaign directory, print one row per allocation size with
 
 ```bash

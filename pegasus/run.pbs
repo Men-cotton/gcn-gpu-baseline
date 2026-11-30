@@ -1,26 +1,45 @@
 #!/bin/bash
 set -euo pipefail
+if [[ -n "${GCN_NODES:-}" || "${GCN_CUDA_MODULE:-cuda}" != none ]]; then
+    if ! command -v module >/dev/null 2>&1 && [[ -r /etc/profile.d/modules.sh ]]; then
+        source /etc/profile.d/modules.sh
+    fi
+fi
+if [[ "${GCN_CUDA_MODULE:-cuda}" != none ]]; then
+    module load "${GCN_CUDA_MODULE:-cuda}"
+fi
+if [[ -n "${GCN_NODES:-}" ]]; then
+    module load "openmpi/${NQSV_MPI_VER:?Missing Open MPI module version}"
+    # ompi_info and mpirun are installed together. An Intel MPI/Conda wrapper
+    # can shadow mpirun on PATH even when the Open MPI module is loaded.
+    info="$(type -P ompi_info)" || { echo "Open MPI module did not provide ompi_info" >&2; exit 1; }
+    launcher="$(dirname -- "$info")/mpirun"
+    printf 'Open MPI module=%s launcher=%s\n' "$NQSV_MPI_VER" "$launcher" >&2
+    version="$("$launcher" --version)"
+    printf '%s\n' "$version" >&2
+    if [[ "${version%%$'\n'*}" != *"(Open MPI) ${NQSV_MPI_VER%%/*}" ]]; then
+        echo "Launcher version differs from the requested Open MPI module" >&2
+        exit 1
+    fi
+    read -r -a mpiopts <<< "${NQSV_MPIOPTS:-}"
+    mpi=("$launcher" "${mpiopts[@]}" -np "$GCN_NODES" -npernode 1 --bind-to none -x PATH)
+    if [[ -v LD_LIBRARY_PATH ]]; then mpi+=(-x LD_LIBRARY_PATH); fi
+    if [[ "${GCN_MPI_PROBE:-0}" == 1 ]]; then
+        exec "${mpi[@]}" hostname
+    fi
+fi
 cd "${GCN_ROOT:?Missing source directory}"
 export UV_PROJECT_ENVIRONMENT="${GCN_VENV:?Missing project environment}"
 : "${GCN_BUNDLE:?Missing bundle}"
 : "${GCN_OUTPUT:?Missing output}"
-if [[ "${GCN_CUDA_MODULE:-cuda}" != none ]]; then
-    if ! command -v module >/dev/null 2>&1 && [[ -r /etc/profile.d/modules.sh ]]; then
-        source /etc/profile.d/modules.sh
-    fi
-    module load "${GCN_CUDA_MODULE:-cuda}"
-fi
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="${GCN_ROOT}"
 if [[ -n "${GCN_NODES:-}" ]]; then
     mkdir -- "${GCN_OUTPUT}"
-    read -r -a mpiopts <<< "${NQSV_MPIOPTS:-}"
-    exports=(-x PATH -x PYTHONPATH -x UV_PROJECT_ENVIRONMENT -x PYTHONDONTWRITEBYTECODE
+    exports=(-x PYTHONPATH -x UV_PROJECT_ENVIRONMENT -x PYTHONDONTWRITEBYTECODE
              -x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x NUMEXPR_NUM_THREADS)
-    for var in LD_LIBRARY_PATH GLOO_SOCKET_IFNAME; do
-        if [[ -v ${var} ]]; then exports+=(-x "${var}"); fi
-    done
-    exec mpirun "${mpiopts[@]}" -np "${GCN_NODES}" -npernode 1 --bind-to none "${exports[@]}" \
+    if [[ -v GLOO_SOCKET_IFNAME ]]; then exports+=(-x GLOO_SOCKET_IFNAME); fi
+    exec "${mpi[@]}" "${exports[@]}" \
         "${GCN_UV}" run --project "${GCN_ROOT}" --offline --no-sync --no-python-downloads \
         -m gcn_baseline.throughput run --bundle "${GCN_BUNDLE}" --output "${GCN_OUTPUT}" \
         --expected-manifest "${GCN_EXPECTED_MANIFEST}" --nodes "${GCN_NODES}" \
