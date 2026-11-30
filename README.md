@@ -247,3 +247,69 @@ uv run --locked -m gcn_baseline.throughput report runs/cora-scale-001
   Throughput runs audit all five tensors before warmup and on the final timed
   request of each worker. A failed check prevents publication of the aggregate.
   Missing results are shown with their dispatch status or recorded worker error.
+
+## Batched resident throughput with complete Cora outputs
+
+Use `--resident-throughput` to run 1, 2, 4 and 8 Pegasus nodes, one H100 per
+node. Each GPU receives `batch-size` full graphs per batch and enqueues
+`queued-batches` batches on one CUDA stream before waiting. The graph, weights
+and request-specific inputs are resident before timing. Within a batch the
+feature CSR matrices are stacked by row and the adjacency is block diagonal.
+The existing FP32 forward evaluates both layers and stores every request's
+2,708 × 7 logits in its own device slot. A batch of eight therefore counts
+as eight complete graph inferences.
+
+```bash
+./submit_pegasus.sh --resident-throughput --account AC2 \
+  --batch-size 8 --queued-batches 4 --windows 3 \
+  --output runs/cora-resident-b8-q4 --dry-run
+```
+
+Omit `--dry-run` on Pegasus to submit the four allocations. Use a fresh output
+directory per batch size or queue depth. Compare several depths and batch
+sizes before reporting peak throughput. Larger windows retain more inputs
+and results on each GPU. Each request in the default key range writes 86,656
+uncompressed bytes of keys and FP32 logits to the shared filesystem. After
+the results have returned, run
+
+```bash
+uv run --locked python -m gcn_baseline.resident_throughput report runs/cora-resident-b8-q4
+```
+
+For request `r` and feature column `f`, the input is
+`X[r, v, f] = X[v, f] * (1 + ((r >> (f & 31)) & 1))` for every original
+vertex `v`. Request zero has the frozen Cora features. The factor of one or
+two keeps FP32 input scaling exact and preserves the graph, checkpoint, shape
+and sparsity pattern. These are controlled Cora feature variants. The
+launcher assigns globally unique request IDs across ranks and windows.
+
+After all workers finish a window, each rank retrieves every logit. The
+fixed device slot identifies the request and its row identifies the vertex.
+The saved `rank-*-window-*.npz` files hold `packed_keys` and `logits`;
+`(request_id << 12) | original_vertex` labels one seven-class row. Keys fit
+in uint32 through request ID 1,048,575 and widen to uint64 above it.
+The audit checks the entire set of keys, every logit against a separately
+computed FP64 reference and every vertex prediction. Each rank records the
+hash of each saved output file. The campaign report checks the worker records,
+the per-window validation counts and the hashes of all retained output files.
+A failed audit or a missing output prevents reporting a complete result.
+
+- Each rank reports its own CUDA event time from the first batch through the
+  final device result stores. This interval includes stream gaps while the
+  host enqueues eager operations.
+- The measured multi-node rate divides the total validated graph count by
+  the sum of rank-zero wall-time windows. Each window begins before releasing
+  the workers and ends once all workers have waited for their final CUDA
+  events and reached the finish barrier. This common clock includes release
+  and drain coordination. Transfers of inputs to the GPU, warmup, result
+  readback, FP64 verification and file I/O are outside both measurements.
+- For each window, the longest CUDA interval on any GPU is a lower bound on
+  the common device span from the first GPU start to the last GPU finish.
+  `device_span_rate_upper_bound` divides the total count by the sum of these
+  per-window maxima. The slowest GPU can change between windows. Together
+  with the common host rate this brackets the effective device-span throughput
+  of this run despite unknown start skew. The upper bound describes the
+  measured batch configuration and makes no assumption about peak H100 speed.
+- `--throughput` continues to measure the existing one-request-per-GPU
+  host-observed p95 and rate. Its denominator and offered concurrency differ
+  from the batched measurements above.

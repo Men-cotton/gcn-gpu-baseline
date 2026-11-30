@@ -56,11 +56,17 @@ if [[ -n "${GCN_NODES:-}" ]]; then
     exports=(-x PYTHONPATH -x UV_PROJECT_ENVIRONMENT -x PYTHONDONTWRITEBYTECODE
              -x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x NUMEXPR_NUM_THREADS)
     if [[ -v GLOO_SOCKET_IFNAME ]]; then exports+=(-x GLOO_SOCKET_IFNAME); fi
+    common=(--bundle "${GCN_BUNDLE}" --output "${GCN_OUTPUT}" --expected-manifest "${GCN_EXPECTED_MANIFEST}"
+            --nodes "${GCN_NODES}" --warmup "${GCN_WARMUP}")
+    if [[ "${GCN_RESIDENT_THROUGHPUT:-0}" == 1 ]]; then
+        task=(gcn_baseline.resident_throughput run "${common[@]}" --batch-size "${GCN_BATCH_SIZE}"
+              --queued-batches "${GCN_QUEUED_BATCHES}" --windows "${GCN_WINDOWS}")
+    else
+        task=(gcn_baseline.throughput run "${common[@]}" --requests "${GCN_REQUESTS}"
+              --p95-limit-us "${GCN_P95_US}")
+    fi
     exec "${mpi[@]}" "${exports[@]}" \
-        "${GCN_UV}" run --project "${GCN_ROOT}" --offline --no-sync --no-python-downloads \
-        -m gcn_baseline.throughput run --bundle "${GCN_BUNDLE}" --output "${GCN_OUTPUT}" \
-        --expected-manifest "${GCN_EXPECTED_MANIFEST}" --nodes "${GCN_NODES}" \
-        --requests "${GCN_REQUESTS}" --warmup "${GCN_WARMUP}" --p95-limit-us "${GCN_P95_US}"
+        "${GCN_UV}" run --project "${GCN_ROOT}" --offline --no-sync --no-python-downloads -m "${task[@]}"
 fi
 exec "${GCN_UV:?Missing uv executable}" run --offline --no-sync --no-python-downloads -m gcn_baseline.run \
     --graph "${GCN_GRAPH:-cora}" --bundle "${GCN_BUNDLE}" --output "${GCN_OUTPUT}" \
