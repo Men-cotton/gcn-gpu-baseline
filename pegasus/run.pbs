@@ -1,7 +1,4 @@
 #!/bin/bash
-#PBS -q gpu
-#PBS -b 1
-#PBS -l elapstim_req=00:15:00
 set -euo pipefail
 cd "${GCN_ROOT:?Missing source directory}"
 export UV_PROJECT_ENVIRONMENT="${GCN_VENV:?Missing project environment}"
@@ -15,6 +12,20 @@ if [[ "${GCN_CUDA_MODULE:-cuda}" != none ]]; then
 fi
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="${GCN_ROOT}"
+if [[ -n "${GCN_NODES:-}" ]]; then
+    mkdir -- "${GCN_OUTPUT}"
+    read -r -a mpiopts <<< "${NQSV_MPIOPTS:-}"
+    exports=(-x PATH -x PYTHONPATH -x UV_PROJECT_ENVIRONMENT -x PYTHONDONTWRITEBYTECODE
+             -x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x NUMEXPR_NUM_THREADS)
+    for var in LD_LIBRARY_PATH GLOO_SOCKET_IFNAME; do
+        if [[ -v ${var} ]]; then exports+=(-x "${var}"); fi
+    done
+    exec mpirun "${mpiopts[@]}" -np "${GCN_NODES}" -npernode 1 --bind-to none "${exports[@]}" \
+        "${GCN_UV}" run --project "${GCN_ROOT}" --offline --no-sync --no-python-downloads \
+        -m gcn_baseline.throughput run --bundle "${GCN_BUNDLE}" --output "${GCN_OUTPUT}" \
+        --expected-manifest "${GCN_EXPECTED_MANIFEST}" --nodes "${GCN_NODES}" \
+        --requests "${GCN_REQUESTS}" --warmup "${GCN_WARMUP}" --p95-limit-us "${GCN_P95_US}"
+fi
 exec "${GCN_UV:?Missing uv executable}" run --offline --no-sync --no-python-downloads -m gcn_baseline.run \
     --graph "${GCN_GRAPH:-cora}" --bundle "${GCN_BUNDLE}" --output "${GCN_OUTPUT}" \
     --expected-manifest "${GCN_EXPECTED_MANIFEST:?Missing bundle digest}" \

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from pathlib import Path
 import re
 import shlex
@@ -23,15 +24,24 @@ def env_value(value):
     return value
 
 
-def command(args, source, output, index, manifest_hash, uv):
+def command(args, source, output, index, nodes, manifest_hash, uv):
+    name = f"nodes-{nodes:02d}" if args.throughput else f"run-{index:02d}"
+    log = name if args.throughput else f"job-{index:02d}"
     variables = dict(GCN_ROOT=source, GCN_UV=uv, GCN_VENV=ROOT / ".venv",
-        GCN_GRAPH=args.graph, GCN_BUNDLE=DATA / args.graph, GCN_OUTPUT=output / f"run-{index:02d}",
+        GCN_GRAPH=args.graph, GCN_BUNDLE=DATA / args.graph, GCN_OUTPUT=output / name,
         GCN_EXPECTED_MANIFEST=manifest_hash, GCN_CUDA_MODULE=args.cuda_module,
-        GCN_WARMUP=args.warmup, GCN_REPEATS=args.repeats, GCN_PROFILE_REPEATS=args.profile_repeats)
-    return ["qsub", "-A", args.account, "-q", args.queue, "-b", "1", "-l",
-            "elapstim_req=" + args.walltime, "-o", str(output / f"job-{index:02d}.out"),
-            "-e", str(output / f"job-{index:02d}.err"), "-v",
-            ",".join(k + "=" + env_value(v) for k, v in variables.items()), str(source / "pegasus/run.pbs")]
+        GCN_WARMUP=args.warmup)
+    cmd = ["qsub", "-A", args.account, "-q", args.queue, "-b", str(nodes)]
+    if args.throughput:
+        cmd.extend(["-T", "openmpi"])
+        variables.update(NQSV_MPI_VER=args.mpi_version, GCN_NODES=nodes,
+                         GCN_REQUESTS=args.requests_per_node, GCN_P95_US=args.p95_limit_us)
+    else:
+        variables.update(GCN_REPEATS=args.repeats, GCN_PROFILE_REPEATS=args.profile_repeats)
+    return cmd + ["-l", "elapstim_req=" + args.walltime, "-o", str(output / (log + ".out")),
+                  "-e", str(output / (log + ".err")), "-v",
+                  ",".join(k + "=" + env_value(v) for k, v in variables.items()),
+                  str(source / "pegasus/run.pbs")]
 
 
 def parser():
@@ -39,13 +49,17 @@ def parser():
     p.add_argument("--graph", choices=("cora", "arxiv"), default="cora")
     p.add_argument("--output", required=True, help="fresh shared filesystem result directory")
     p.add_argument("--account", required=True, help="Pegasus qsub -A allocation, e.g. AC2")
-    p.add_argument("--queue", default="gpu")
+    p.add_argument("--queue", help="default gpu for latency, gen_S for multi-node throughput")
+    p.add_argument("--throughput", action="store_true", help="submit Cora on 1, 2, 4 and 8 nodes")
+    p.add_argument("--p95-limit-us", type=float, help="common resident latency target for throughput")
+    p.add_argument("--requests-per-node", type=int, help="measured full graphs per GPU (default 10000)")
+    p.add_argument("--mpi-version", help="Pegasus NQSV_MPI_VER for throughput jobs")
     p.add_argument("--walltime", default="00:15:00")
     p.add_argument("--cuda-module", default="cuda", help="module name; none for preconfigured environments")
-    p.add_argument("--jobs", type=int, default=3, help="independent process/jobs; default 3")
+    p.add_argument("--jobs", type=int, help="independent single-node latency jobs (default 3)")
     p.add_argument("--warmup", type=int, default=10)
-    p.add_argument("--repeats", type=int, default=30)
-    p.add_argument("--profile-repeats", type=int, default=5)
+    p.add_argument("--repeats", type=int, help="single-node latency samples (default 30)")
+    p.add_argument("--profile-repeats", type=int, help="single-node stage profiles (default 5)")
     p.add_argument("--dry-run", action="store_true", help="print exact argv without writes or qsub")
     return p
 
@@ -54,8 +68,30 @@ def main(argv=None):
     p = parser()
     args = p.parse_args(argv)
     try:
-        if not 1 <= args.jobs <= 16 or not 0 <= args.warmup <= 10000 or not 1 <= args.repeats <= 1000 or not 1 <= args.profile_repeats <= 1000:
-            raise ValueError("invalid job/repetition count")
+        if not 0 <= args.warmup <= 10000:
+            raise ValueError("invalid warmup count")
+        if args.throughput:
+            if args.graph != "cora" or any(v is not None for v in (args.jobs, args.repeats, args.profile_repeats)):
+                raise ValueError("--throughput requires Cora and uses --requests-per-node for sample count")
+            if args.p95_limit_us is None or not math.isfinite(args.p95_limit_us) or args.p95_limit_us <= 0:
+                raise ValueError("--throughput requires a positive finite --p95-limit-us")
+            if args.requests_per_node is None:
+                args.requests_per_node = 10000
+            if not 1 <= args.requests_per_node <= 1000000:
+                raise ValueError("--requests-per-node must be between 1 and 1000000")
+            args.mpi_version = args.mpi_version or "5.0.10/gcc11.4.0-cuda12.6.3"
+            args.queue = args.queue or "gen_S"
+            sizes = [1, 2, 4, 8]
+        else:
+            if any(v is not None for v in (args.p95_limit_us, args.requests_per_node, args.mpi_version)):
+                raise ValueError("latency target, requests per node and MPI version require --throughput")
+            args.jobs = 3 if args.jobs is None else args.jobs
+            args.repeats = 30 if args.repeats is None else args.repeats
+            args.profile_repeats = 5 if args.profile_repeats is None else args.profile_repeats
+            if not 1 <= args.jobs <= 16 or not 1 <= args.repeats <= 1000 or not 1 <= args.profile_repeats <= 1000:
+                raise ValueError("invalid job/repetition count")
+            args.queue = args.queue or "gpu"
+            sizes = [1] * args.jobs
         if not re.fullmatch(r"\d{2}:[0-5]\d:[0-5]\d", args.walltime) or args.walltime == "00:00:00":
             raise ValueError("walltime must be positive HH:MM:SS")
         for value in (args.account, args.queue):
@@ -75,7 +111,8 @@ def main(argv=None):
         if output.exists():
             raise ValueError("output already exists; choose a fresh directory")
         source = output / "source"
-        commands = [command(args, source, output, i, manifest_hash, Path(uv).absolute()) for i in range(args.jobs)]
+        commands = [command(args, source, output, i, nodes, manifest_hash, Path(uv).absolute())
+                    for i, nodes in enumerate(sizes)]
         if args.dry_run:
             for cmd in commands:
                 print(shlex.join(cmd))
@@ -97,12 +134,17 @@ def main(argv=None):
                       graph=args.graph, bundle_files=manifest["files"], source_files=source_hashes, jobs=[])
         if args.graph == "cora":
             record["bundle_tensors_sha256"] = manifest["files"]["tensors.npz"]
+        if args.throughput:
+            record["throughput"] = dict(nodes=sizes, warmup=args.warmup, p95_limit_us=args.p95_limit_us,
+                                        requests_per_node=args.requests_per_node)
         receipt = output / "submission.json"
         def save():
             receipt.write_text(json.dumps(record, indent=2) + "\n")
         save()
         for index, cmd in enumerate(commands):
             item = dict(index=index, command=cmd, state="dispatching")
+            if args.throughput:
+                item["nodes"] = sizes[index]
             record["jobs"].append(item)
             save()
             # A qsub failure stops this manual invocation. Never retry an unknown dispatch.

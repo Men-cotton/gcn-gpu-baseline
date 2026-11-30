@@ -28,7 +28,7 @@ before installing it under `data/cora/`. Subsequent runs verify and reuse it.
 
 `gcn_baseline.contract` checks the archive and every tensor digest, verifies
 CSR against original occurrences, and independently recomputes all FP64 outputs.
-Every measured resident invocation checks every intermediate against those
+In the single-node latency benchmark, every measured resident invocation checks every intermediate against those
 references (`atol=2e-5`, `rtol=2e-4`, as fixed in the manifest), records maximum
 absolute error, maximum relative error with a `1e-12` denominator floor, relative
 L2 error, all-node argmax disagreements and the custom validation score.
@@ -178,3 +178,53 @@ original-occurrence reference agreement, tensor corruption, accuracy-only false
 acceptance, non-finite outputs and literal qsub argument handling. If PyTorch is
 installed, they also check all CPU intermediates across three repeated forwards.
 The scheduler tests use a stand-in; they never submit a real job.
+
+## Replicated Cora throughput on 1, 2, 4 and 8 Pegasus nodes
+
+One request recomputes the complete frozen 2,708-vertex Cora graph. Each node
+keeps its own graph and weights on one H100 and starts its next request as soon
+as its previous request completes. Batch size and outstanding requests per GPU
+are both one. Choose one p95 limit for all four jobs before submitting.
+For example, to test a 200 µs resident latency limit on the login node, run
+
+```bash
+uv run --locked prepare_graph.py cora
+./submit_pegasus.sh --throughput --account AC2 --p95-limit-us 200 \
+  --output runs/cora-scale-001 --dry-run
+./submit_pegasus.sh --throughput --account AC2 --p95-limit-us 200 \
+  --output runs/cora-scale-001
+```
+
+This submits four allocations with one process on each distinct node. Each GPU
+performs 10 warmups and 10,000 timed requests by default. Set `--warmup` and
+`--requests-per-node` to change them for all sizes. To repeat the campaign,
+choose a fresh output directory. The defaults for the queue (`gen_S`) and
+Open MPI selection (`5.0.10/gcc11.4.0-cuda12.6.3`) follow the
+[Pegasus multi-node example](https://www.hpci-office.jp/for_users/appli_software/appli_genesis/genesis_ccs_tsukuba-3).
+Use `--queue` and `--mpi-version` for your allocation. Gloo uses shared storage
+for rendezvous and needs an IP interface reachable between the allocated hosts.
+
+After collecting the campaign directory, print one row per allocation size with
+
+```bash
+uv run --locked -m gcn_baseline.throughput report runs/cora-scale-001
+```
+
+* **req/s** divides the total number of completed requests by a single
+  rank-zero monotonic time interval. It starts before releasing the warmed
+  workers and ends after the slowest worker finishes. It includes coordination
+  at those two boundaries. No cross-host clock alignment is needed.
+* **p50_us / p95_us** pool individual resident latencies from all workers.
+  Each latency starts before the forward call and ends when the host observes
+  the final CUDA event. Device setup, input transfers, logits readback,
+  correctness checks and client/network queueing are outside this boundary.
+* **qualified_req/s** shows the measured req/s when the pooled p95 and every
+  worker's p95 meet the common limit. A miss leaves this column empty (`-`).
+  The rate describes closed-loop throughput at this concurrency. Node count
+  alone does not establish physical rack placement.
+* Each `nodes-NN/result.json` also records the number and rate of requests
+  finishing within the limit. Each worker saves its raw latencies in nanoseconds
+  (`rank-NN.npy`), host/device metadata and FP64 checks (`rank-NN.json`).
+  Throughput runs audit all five tensors before warmup and on the final timed
+  request of each worker. A failed check prevents publication of the aggregate.
+  Missing results are shown with their dispatch status or recorded worker error.
