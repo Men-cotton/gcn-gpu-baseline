@@ -49,7 +49,7 @@ def parser():
     p.add_argument("--graph", choices=("cora", "arxiv"), default="cora")
     p.add_argument("--output", required=True, help="fresh shared filesystem result directory")
     p.add_argument("--account", required=True, help="Pegasus qsub -A allocation, e.g. AC2")
-    p.add_argument("--queue", help="default gpu for latency, gen_S for multi-node throughput")
+    p.add_argument("--queue", default="gpu", help="Pegasus qsub queue (default: gpu)")
     p.add_argument("--throughput", action="store_true", help="submit Cora on 1, 2, 4 and 8 nodes")
     p.add_argument("--p95-limit-us", type=float, help="common resident latency target for throughput")
     p.add_argument("--requests-per-node", type=int, help="measured full graphs per GPU (default 10000)")
@@ -80,7 +80,6 @@ def main(argv=None):
             if not 1 <= args.requests_per_node <= 1000000:
                 raise ValueError("--requests-per-node must be between 1 and 1000000")
             args.mpi_version = args.mpi_version or "5.0.10/gcc11.4.0-cuda12.6.3"
-            args.queue = args.queue or "gen_S"
             sizes = [1, 2, 4, 8]
         else:
             if any(v is not None for v in (args.p95_limit_us, args.requests_per_node, args.mpi_version)):
@@ -90,7 +89,6 @@ def main(argv=None):
             args.profile_repeats = 5 if args.profile_repeats is None else args.profile_repeats
             if not 1 <= args.jobs <= 16 or not 1 <= args.repeats <= 1000 or not 1 <= args.profile_repeats <= 1000:
                 raise ValueError("invalid job/repetition count")
-            args.queue = args.queue or "gpu"
             sizes = [1] * args.jobs
         if not re.fullmatch(r"\d{2}:[0-5]\d:[0-5]\d", args.walltime) or args.walltime == "00:00:00":
             raise ValueError("walltime must be positive HH:MM:SS")

@@ -42,6 +42,7 @@ class ThroughputTests(unittest.TestCase):
             self.assertEqual([j["nodes"] for j in receipt["jobs"]], [1, 2, 4, 8])
             for job in receipt["jobs"]:
                 cmd = job["command"]
+                self.assertEqual(cmd[cmd.index("-q") + 1], "gpu")
                 self.assertEqual(cmd[cmd.index("-b") + 1], str(job["nodes"]))
                 self.assertEqual(cmd[cmd.index("-T") + 1], "openmpi")
                 variables = cmd[cmd.index("-v") + 1].split(",")

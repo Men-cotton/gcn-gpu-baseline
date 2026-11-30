@@ -198,8 +198,9 @@ uv run --locked prepare_graph.py cora
 This submits four allocations with one process on each distinct node. Each GPU
 performs 10 warmups and 10,000 timed requests by default. Set `--warmup` and
 `--requests-per-node` to change them for all sizes. To repeat the campaign,
-choose a fresh output directory. The defaults for the queue (`gen_S`) and
-Open MPI selection (`5.0.10/gcc11.4.0-cuda12.6.3`) follow the
+choose a fresh output directory. Throughput jobs default to the same `gpu`
+queue used by the completed AC2 single-node jobs. The Open MPI selection
+(`5.0.10/gcc11.4.0-cuda12.6.3`) follows the
 [Pegasus multi-node example](https://www.hpci-office.jp/for_users/appli_software/appli_genesis/genesis_ccs_tsukuba-3).
 Use `--queue` and `--mpi-version` for your allocation. Gloo uses shared storage
 for rendezvous and needs an IP interface reachable between the allocated hosts.
