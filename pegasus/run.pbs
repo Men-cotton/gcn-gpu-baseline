@@ -4,7 +4,7 @@
 #PBS -l elapstim_req=00:15:00
 set -euo pipefail
 cd "${GCN_ROOT:?Missing source directory}"
-: "${GCN_PYTHON:?Missing Python executable}"
+export UV_PROJECT_ENVIRONMENT="${GCN_VENV:?Missing project environment}"
 : "${GCN_BUNDLE:?Missing bundle}"
 : "${GCN_OUTPUT:?Missing output}"
 if [[ "${GCN_CUDA_MODULE:-cuda}" != none ]]; then
@@ -15,7 +15,7 @@ if [[ "${GCN_CUDA_MODULE:-cuda}" != none ]]; then
 fi
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="${GCN_ROOT}"
-exec "${GCN_PYTHON}" -m gcn_baseline.run \
+exec "${GCN_UV:?Missing uv executable}" run --offline --no-sync --no-python-downloads -m gcn_baseline.run \
     --bundle "${GCN_BUNDLE}" --output "${GCN_OUTPUT}" \
     --expected-manifest "${GCN_EXPECTED_MANIFEST:?Missing bundle digest}" \
     --device cuda --require-device H100 \

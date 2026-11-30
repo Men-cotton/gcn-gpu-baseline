@@ -3,9 +3,7 @@ import hashlib
 import importlib.util
 import io
 import json
-import os
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -110,7 +108,7 @@ class ContractTests(unittest.TestCase):
 class SubmissionTests(unittest.TestCase):
     def arguments(self, tmp, bundle):
         return ["--bundle", str(bundle), "--output", str(tmp / "run with spaces"),
-                "--python", sys.executable, "--account", "AC2", "--jobs", "2"]
+                "--account", "AC2", "--jobs", "2"]
 
     def test_dry_run_is_read_only(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -137,18 +135,13 @@ class SubmissionTests(unittest.TestCase):
                 self.assertEqual(submit.main(self.arguments(tmp, bundle)), 7)
             record = json.loads((tmp / "run with spaces/submission.json").read_text())
             self.assertEqual([job["state"] for job in record["jobs"]], ["submitted", "rejected"])
-            self.assertIn("GCN_BUNDLE=" + str(bundle), calls[0][calls[0].index("-v") + 1])
+            variables = calls[0][calls[0].index("-v") + 1].split(",")
+            self.assertIn("GCN_BUNDLE=" + str(bundle), variables)
+            self.assertIn("GCN_VENV=" + str(ROOT / ".venv"), variables)
+            for filename in ("pyproject.toml", "uv.lock"):
+                self.assertEqual(record["source_files"][filename],
+                                 hashlib.sha256((ROOT / filename).read_bytes()).hexdigest())
             self.assertEqual(calls[0][calls[0].index("-A") + 1], "AC2")
-
-    def test_virtualenv_python_symlink_is_not_resolved(self):
-        with tempfile.TemporaryDirectory() as directory:
-            tmp = Path(directory)
-            python = tmp / "venv-python"
-            python.symlink_to(sys.executable)
-            args = submit.parser().parse_args(["--bundle", str(tmp), "--output", str(tmp / "out"),
-                                               "--python", str(python), "--account", "AC2"])
-            cmd = submit.command(args, tmp, tmp, 0, "a" * 64)
-            self.assertIn("GCN_PYTHON=" + str(python), cmd[cmd.index("-v") + 1])
 
     def test_ambiguous_values_rejected(self):
         for value in ("a,b", "a\nb", "a\rb", "a\0b"):

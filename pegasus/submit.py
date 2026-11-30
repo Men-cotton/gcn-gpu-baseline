@@ -1,11 +1,9 @@
-#!/usr/bin/env python3
 """Manually submit independent fixed-input H100 repetitions to Pegasus qsub."""
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import shlex
@@ -22,8 +20,8 @@ def env_value(value):
     return value
 
 
-def command(args, source, output, index, manifest_hash):
-    variables = dict(GCN_ROOT=source, GCN_PYTHON=os.path.abspath(args.python),
+def command(args, source, output, index, manifest_hash, uv):
+    variables = dict(GCN_ROOT=source, GCN_UV=uv, GCN_VENV=ROOT / ".venv",
         GCN_BUNDLE=Path(args.bundle).resolve(), GCN_OUTPUT=output / f"run-{index:02d}",
         GCN_EXPECTED_MANIFEST=manifest_hash, GCN_CUDA_MODULE=args.cuda_module,
         GCN_WARMUP=args.warmup, GCN_REPEATS=args.repeats, GCN_PROFILE_REPEATS=args.profile_repeats)
@@ -37,7 +35,6 @@ def parser():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--bundle", required=True, help="shared filesystem exported bundle directory")
     p.add_argument("--output", required=True, help="fresh shared filesystem result directory")
-    p.add_argument("--python", required=True, help="shared CUDA PyTorch environment Python")
     p.add_argument("--account", required=True, help="Pegasus qsub -A allocation, e.g. AC2")
     p.add_argument("--queue", default="gpu")
     p.add_argument("--walltime", default="00:15:00")
@@ -72,13 +69,14 @@ def main(argv=None):
         if tensor_hash != manifest["files"]["tensors.npz"]:
             raise ValueError("tensor archive digest mismatch")
         manifest_hash = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
-        if not Path(args.python).is_file():
-            raise ValueError("Python executable does not exist")
+        uv = shutil.which("uv")
+        if uv is None:
+            raise ValueError("uv executable not found on PATH")
         output = Path(args.output).resolve()
         if output.exists():
             raise ValueError("output already exists; choose a fresh directory")
         source = output / "source"
-        commands = [command(args, source, output, i, manifest_hash) for i in range(args.jobs)]
+        commands = [command(args, source, output, i, manifest_hash, Path(uv).absolute()) for i in range(args.jobs)]
         if args.dry_run:
             for cmd in commands:
                 print(shlex.join(cmd))
@@ -89,7 +87,7 @@ def main(argv=None):
         # Small source snapshot: no dependency/data duplication or scheduler daemon.
         (source / "gcn_baseline").mkdir(parents=True)
         (source / "pegasus").mkdir()
-        files = list((ROOT / "gcn_baseline").glob("*.py")) + [ROOT / "pegasus/run.pbs", ROOT / "requirements.txt"]
+        files = list((ROOT / "gcn_baseline").glob("*.py")) + [ROOT / "pegasus/run.pbs", ROOT / "pyproject.toml", ROOT / "uv.lock"]
         source_hashes = {}
         for file in files:
             target = source / file.relative_to(ROOT)

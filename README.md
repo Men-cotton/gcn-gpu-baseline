@@ -39,18 +39,21 @@ This is an eager sparse baseline, not a claim of optimal H100 performance.
 
 ## Prepare the environment
 
-Use a shared Python environment with NumPy and a CUDA-enabled PyTorch build
-appropriate for Pegasus. An existing compatible `gnn-modelzoo/.venv/bin/python`
-can be supplied directly; this repository imports no ModelZoo package. No
-installation happens inside submitted jobs. `requirements.txt` lists the direct
-Python dependencies. The result records the actual PyTorch and CUDA versions,
-precision policy and device identity; the PBS payload requires an H100.
+From the repository root, create its own `.venv` on the shared filesystem.
 
-A local CPU validation run is:
+```bash
+uv sync --locked
+```
+
+The lockfile selects Python 3.11, NumPy 1.25.0 and PyTorch 2.4.0. On Pegasus
+(Linux x86-64), the PyTorch wheel includes CUDA 12.1 support. The job records
+the PyTorch and CUDA versions and the device identity.
+
+To validate the bundle on CPU, run
 
 ```bash
 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
-  /path/to/python -m gcn_baseline.run --device cpu \
+  uv run --locked -m gcn_baseline.run --device cpu \
   --bundle /path/to/bundle --output runs/cpu-check --warmup 1 --repeats 2
 ```
 
@@ -59,16 +62,16 @@ for the actual local validation. CPU timings never become H100 timings.
 
 ## Submit manually on Pegasus
 
-Place this repository, the exported bundle, the Python environment and the output
-parent on paths visible to both login and compute nodes. Then run:
+Run the setup on the login node. The compute nodes need access to the same
+checkout, `.venv` and its base interpreter, uv executable, bundle and output
+directory. The job runs the source snapshot with the prepared environment in
+offline mode. Preview the jobs with `--dry-run`, then submit them.
 
 ```bash
 ./submit_pegasus.sh --account AC2 \
-  --python /shared/gnn-modelzoo/.venv/bin/python \
   --bundle /shared/cora-bundle --output /shared/results/cora-h100-001 --dry-run
 
 ./submit_pegasus.sh --account AC2 \
-  --python /shared/gnn-modelzoo/.venv/bin/python \
   --bundle /shared/cora-bundle --output /shared/results/cora-h100-001
 ```
 
@@ -121,7 +124,7 @@ FP32 configuration follows the [PyTorch CUDA numerical-precision guidance](https
 ## Checks
 
 ```bash
-/path/to/python -m unittest discover -s tests -v
+uv run --locked -m unittest discover -s tests -v
 ```
 
 NumPy tests cover duplicate/zero/signed edges, an empty graph row, tail features,
